@@ -32,7 +32,7 @@
     <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200 space-y-4">
       <h3 class="text-lg font-bold text-slate-900">Conectar con Google Sheets</h3>
       <p class="text-xs text-slate-600 leading-relaxed">
-        Pega aquí la URL de tu aplicación web de <strong>Google Apps Script</strong> (terminada en <code>/exec</code>). Si la dejas fija en el código del HTML (<code>GOOGLE_SCRIPT_URL</code>), cualquier dispositivo la usará automáticamente sin configurarla.
+        URL actual de tu aplicación web de <strong>Google Apps Script</strong> (terminada en <code>/exec</code>).
       </p>
       <input id="scriptUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs font-mono focus:ring-2 focus:ring-blue-500 outline-none" />
       <div class="flex gap-2 pt-2">
@@ -238,7 +238,6 @@
   </main>
 
   <script>
-    // PEGA AQUÍ TU URL DE GOOGLE APPS SCRIPT (terminada en /exec):
     const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyvkUhfLaq8qvODaVLJMSe2n9cfagkAdjN6wUawKXfn1F-sy8Nfmo82QdZb8vcZjLvD/exec';
 
     const URL_STORAGE_KEY = 'preparado_google_script_url';
@@ -259,8 +258,9 @@
     ];
 
     function getActiveScriptUrl() {
-      if (GOOGLE_SCRIPT_URL && GOOGLE_SCRIPT_URL.startsWith('http')) return GOOGLE_SCRIPT_URL.trim();
-      return (localStorage.getItem(URL_STORAGE_KEY) || '').trim();
+      const saved = (localStorage.getItem(URL_STORAGE_KEY) || '').trim();
+      if (saved && saved.startsWith('http')) return saved;
+      return (GOOGLE_SCRIPT_URL || '').trim();
     }
 
     function getLocalTodayStr() {
@@ -373,15 +373,25 @@
         document.getElementById('postNotesInput').value = postFormState.notas;
         const hasPre = existing.disposicion !== null && existing.disposicion !== undefined;
         const hasPost = existing.rpeSesion !== null && existing.rpeSesion !== undefined;
+
         preBadge.textContent = `Pre-Entreno (${formatShortDate(selectedDate)}): ${hasPre ? 'Guardado ✓' : 'Pendiente'}`;
+        preBadge.className = `inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ${
+          hasPre ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : 'bg-slate-100 text-slate-500 border-slate-200'
+        }`;
+
         postBadge.textContent = `Post-Entreno (${formatShortDate(selectedDate)}): ${hasPost ? 'Guardado ✓' : 'Pendiente'}`;
+        postBadge.className = `inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ${
+          hasPost ? 'bg-amber-50 text-amber-900 border-amber-300' : 'bg-slate-100 text-slate-500 border-slate-200'
+        }`;
       } else {
         document.getElementById('sessionNameInput').value = '';
         preFormState = { disposicion: 1, animo: 1, energia: 1, dolor: 1, estres: 1 };
         postFormState = { rpeSesion: 1, rpeIntervalos: 1, rpeMaximo: 1, sensaciones: 1, notas: '' };
         document.getElementById('postNotesInput').value = '';
         preBadge.textContent = `Pre-Entreno (${formatShortDate(selectedDate)}): Pendiente`;
+        preBadge.className = 'inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border bg-slate-100 text-slate-500 border-slate-200';
         postBadge.textContent = `Post-Entreno (${formatShortDate(selectedDate)}): Pendiente`;
+        postBadge.className = 'inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border bg-slate-100 text-slate-500 border-slate-200';
       }
       renderPreFormButtons();
       renderPostFormButtons();
@@ -404,7 +414,7 @@
     };
 
     // Lectura desde Google Sheets
-    async function loadFromGoogleSheets(notify = false) {
+    async function loadFromGoogleSheets(notify = false, keepSelectedDate = false) {
       const scriptUrl = getActiveScriptUrl();
       if (!scriptUrl) {
         document.getElementById('sourceSubtitle').textContent = 'Falta configurar la URL de Google Apps Script (pulsa "URL Google Sheet")';
@@ -435,7 +445,7 @@
           }))
           .sort((a, b) => a.date.localeCompare(b.date));
 
-        if (records.length > 0 && !records.some(r => r.date === selectedDate)) {
+        if (!keepSelectedDate && records.length > 0 && !records.some(r => r.date === selectedDate)) {
           selectedDate = records[records.length - 1].date;
         }
         saveCache();
@@ -452,7 +462,7 @@
       }
     }
 
-    // Escritura hacia Google Sheets
+    // Escritura hacia Google Sheets (envío robusto + verificación diferida)
     async function saveRecordToGoogleSheets(recordObj) {
       const scriptUrl = getActiveScriptUrl();
       if (!scriptUrl) {
@@ -483,6 +493,8 @@
           body: JSON.stringify(payload)
         });
         document.getElementById('sourceSubtitle').textContent = `Guardado en Google Sheets (${formatShortDate(recordObj.date)})`;
+        // Re-sincronizar suavemente tras 1.8s para confirmar que la fila quedó consolidada en Google Sheets
+        setTimeout(() => loadFromGoogleSheets(false, true), 1800);
         return true;
       } catch (err) {
         console.error(err);
@@ -679,7 +691,6 @@
     }
 
     document.addEventListener('DOMContentLoaded', async () => {
-      // Modal de configuración de URL
       const configModal = document.getElementById('configModal');
       document.getElementById('configCloudBtn').onclick = () => {
         document.getElementById('scriptUrlInput').value = getActiveScriptUrl();
@@ -697,7 +708,7 @@
         }
       };
 
-      document.getElementById('syncCloudBtn').onclick = () => loadFromGoogleSheets(true);
+      document.getElementById('syncCloudBtn').onclick = () => loadFromGoogleSheets(true, true);
       document.getElementById('downloadCsvBtn').onclick = downloadCSVFile;
       document.getElementById('uploadCsvBtn').onclick = () => document.getElementById('csvFileInput').click();
       document.getElementById('csvFileInput').onchange = (e) => {
@@ -732,10 +743,16 @@
         const updated = {
           date: selectedDate,
           sesion: document.getElementById('sessionNameInput').value.trim() || existing.sesion || 'Entrenamiento',
-          disposicion: Number(preFormState.disposicion), animo: Number(preFormState.animo),
-          energia: Number(preFormState.energia), dolor: Number(preFormState.dolor), estres: Number(preFormState.estres),
-          rpeSesion: existing.rpeSesion ?? null, rpeIntervalos: existing.rpeIntervalos ?? null,
-          rpeMaximo: existing.rpeMaximo ?? null, sensaciones: existing.sensaciones ?? null, notas: existing.notas ?? ''
+          disposicion: Number(preFormState.disposicion) || 1,
+          animo: Number(preFormState.animo) || 1,
+          energia: Number(preFormState.energia) || 1,
+          dolor: Number(preFormState.dolor) || 1,
+          estres: Number(preFormState.estres) || 1,
+          rpeSesion: existing.rpeSesion ?? null,
+          rpeIntervalos: existing.rpeIntervalos ?? null,
+          rpeMaximo: existing.rpeMaximo ?? null,
+          sensaciones: existing.sensaciones ?? null,
+          notas: existing.notas ?? ''
         };
         records = [...records.filter(r => r.date !== selectedDate), updated];
         saveCache(); syncFormsWithSelectedDate(); updateAllCharts();
@@ -752,10 +769,15 @@
         const updated = {
           date: selectedDate,
           sesion: document.getElementById('sessionNameInput').value.trim() || existing.sesion || 'Entrenamiento',
-          disposicion: existing.disposicion ?? null, animo: existing.animo ?? null,
-          energia: existing.energia ?? null, dolor: existing.dolor ?? null, estres: existing.estres ?? null,
-          rpeSesion: Number(postFormState.rpeSesion), rpeIntervalos: Number(postFormState.rpeIntervalos),
-          rpeMaximo: Number(postFormState.rpeMaximo), sensaciones: Number(postFormState.sensaciones),
+          disposicion: existing.disposicion ?? null,
+          animo: existing.animo ?? null,
+          energia: existing.energia ?? null,
+          dolor: existing.dolor ?? null,
+          estres: existing.estres ?? null,
+          rpeSesion: Number(postFormState.rpeSesion) || 1,
+          rpeIntervalos: Number(postFormState.rpeIntervalos) || 1,
+          rpeMaximo: Number(postFormState.rpeMaximo) || 1,
+          sensaciones: Number(postFormState.sensaciones) || 1,
           notas: document.getElementById('postNotesInput').value.trim()
         };
         records = [...records.filter(r => r.date !== selectedDate), updated];
@@ -765,7 +787,6 @@
         if (ok) showToast(`Post-Entreno del ${formatShortDate(selectedDate)} guardado en Google Sheets.`);
       };
 
-      // Cargar caché inicial rápido y luego sincronizar desde Google Sheets
       try {
         const cached = JSON.parse(localStorage.getItem(CACHE_STORAGE_KEY) || '[]');
         if (Array.isArray(cached) && cached.length > 0) records = cached;
